@@ -100,7 +100,8 @@ public class BookingContextFacade {
      * @param excludeAppointmentId an appointment to exclude (e.g. the one that just moved), nullable
      * @return the candidate appointment id, if any
      */
-    public Optional<Long> findNextCandidateByBookingOrder(Long freedTimeSlotId, Long excludeAppointmentId) {
+    public Optional<Long> findNextCandidateByBookingOrder(Long freedTimeSlotId, Long excludeAppointmentId,
+            java.util.Set<Long> previouslyOfferedAppointmentIds) {
         var timeSlot = timeSlotRepository.findById(freedTimeSlotId).orElse(null);
         if (timeSlot == null) {
             return Optional.empty();
@@ -112,6 +113,7 @@ public class BookingContextFacade {
         return appointmentRepository.findActiveBySpecialtyId(doctor.getSpecialtyId()).stream()
                 .filter(a -> !a.getTimeSlotId().equals(freedTimeSlotId))
                 .filter(a -> excludeAppointmentId == null || !a.getId().equals(excludeAppointmentId))
+                .filter(a -> !previouslyOfferedAppointmentIds.contains(a.getId()))
                 .min(Comparator.comparingInt(a -> a.getBookingOrder().value()))
                 .map(Appointment::getId);
     }

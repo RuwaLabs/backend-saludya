@@ -1,6 +1,7 @@
 package com.ruwalabs.saludya.arrivalcheckin;
 
 import com.ruwalabs.saludya.arrivalcheckin.application.internal.commandservices.CheckInCommandServiceImpl;
+import com.ruwalabs.saludya.arrivalcheckin.application.commands.RegisterCheckInByBookingCodeCommand;
 import com.ruwalabs.saludya.arrivalcheckin.application.internal.outboundservices.acl.AppointmentInfo;
 import com.ruwalabs.saludya.arrivalcheckin.application.internal.outboundservices.acl.AppointmentLookupService;
 import com.ruwalabs.saludya.arrivalcheckin.application.internal.outboundservices.acl.HospitalConfigurationService;
@@ -17,6 +18,9 @@ import com.ruwalabs.saludya.arrivalcheckin.domain.model.valueobjects.QueueEntryS
 import com.ruwalabs.saludya.arrivalcheckin.domain.repositories.AttendanceQueueRepository;
 import com.ruwalabs.saludya.arrivalcheckin.domain.repositories.CheckInRepository;
 import com.ruwalabs.saludya.arrivalcheckin.domain.repositories.QueueEntryRepository;
+import com.ruwalabs.saludya.arrivalcheckin.domain.services.QueueDomainService;
+import com.ruwalabs.saludya.shared.application.result.Result;
+import com.ruwalabs.saludya.shared.application.result.ApplicationError;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
@@ -28,11 +32,14 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class CheckInCommandServiceExpiryTest {
@@ -62,6 +69,52 @@ class CheckInCommandServiceExpiryTest {
                 eventPublisher,
                 patientAccessService);
         when(configurationService.checkInToleranceMinutes()).thenReturn(15);
+    }
+
+    @Test
+    void rejectsCheckInBeforeSlotStartWithoutPersistingOrSendingEvents() {
+        var start = Instant.now().plusSeconds(3600);
+        when(appointmentLookupService.findByBookingCode("SAL-FUTURE"))
+                .thenReturn(Optional.of(appointment(51L, 12L, "RESERVED", start, start.plusSeconds(1800))));
+        when(appointmentLookupService.findAppointment(51L))
+                .thenReturn(Optional.of(appointment(51L, 12L, "RESERVED", start, start.plusSeconds(1800))));
+
+        var result = service.registerCheckInByBookingCode(
+                new RegisterCheckInByBookingCodeCommand("SAL-FUTURE"));
+
+        assertTrue(result instanceof Result.Failure);
+        assertEquals("BUSINESS_RULE_VIOLATION", ((ApplicationError) ((Result.Failure<?, ?>) result).error()).code());
+        verifyNoInteractions(attendanceQueueRepository, queueEntryRepository, eventPublisher, notificationService);
+        verify(checkInRepository, never()).save(any());
+        verify(appointmentLookupService, never()).markPresent(anyLong());
+    }
+
+    @Test
+    void rejectsCancelledAppointmentBeforeWritingCheckInOrQueue() {
+        var start = Instant.now().minusSeconds(60);
+        when(appointmentLookupService.findByBookingCode("SAL-CANCELLED"))
+                .thenReturn(Optional.of(appointment(52L, 12L, "CANCELLED", start, start.plusSeconds(1800))));
+        when(appointmentLookupService.findAppointment(52L))
+                .thenReturn(Optional.of(appointment(52L, 12L, "CANCELLED", start, start.plusSeconds(1800))));
+
+        var result = service.registerCheckInByBookingCode(
+                new RegisterCheckInByBookingCodeCommand("SAL-CANCELLED"));
+
+        assertTrue(result instanceof Result.Failure);
+        assertEquals("BUSINESS_RULE_VIOLATION", ((ApplicationError) ((Result.Failure<?, ?>) result).error()).code());
+        verifyNoInteractions(attendanceQueueRepository, queueEntryRepository, eventPublisher, notificationService);
+        verify(checkInRepository, never()).save(any());
+        verify(appointmentLookupService, never()).markPresent(anyLong());
+    }
+
+    @Test
+    void toleranceWindowStartsAtTheSlotStartAndEndsAfterConfiguredMinutes() {
+        var start = Instant.parse("2026-12-02T15:00:00Z");
+        var rule = new QueueDomainService();
+        assertFalse(rule.isWithinToleranceWindow(start.minusNanos(1), start, 15));
+        assertTrue(rule.isWithinToleranceWindow(start, start, 15));
+        assertTrue(rule.isWithinToleranceWindow(start.plusSeconds(900), start, 15));
+        assertFalse(rule.isWithinToleranceWindow(start.plusSeconds(901), start, 15));
     }
 
     @Test

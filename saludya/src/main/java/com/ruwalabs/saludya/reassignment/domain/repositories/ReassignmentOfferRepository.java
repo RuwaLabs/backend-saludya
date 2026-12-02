@@ -4,6 +4,7 @@ import com.ruwalabs.saludya.reassignment.domain.model.aggregates.ReassignmentOff
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Reassignment offer repository port.
@@ -12,6 +13,9 @@ import java.util.Optional;
  * bounded context. The concrete implementation lives in the infrastructure layer.</p>
  */
 public interface ReassignmentOfferRepository {
+
+    /** Candidates already offered this freed slot in the same absence/rejection chain. */
+    Set<Long> findOfferedAppointmentIds(Long originalAppointmentId, Long freedTimeSlotId);
 
     /**
      * Finds an offer by its identifier.

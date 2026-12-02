@@ -111,8 +111,13 @@ public class CheckInCommandServiceImpl implements CheckInCommandService {
         }
         var info = appointment.get();
 
+        if (!isActiveAppointment(info.status()) || "CANCELLED".equals(info.slotStatus())) {
+            return Result.failure(ApplicationError.businessRuleViolation(
+                    "appointment-state", "Appointment is not active for check-in"));
+        }
+
         var now = Instant.now();
-        if (!queueDomainService.isWithinToleranceWindow(
+        if (info.slotStart() == null || !queueDomainService.isWithinToleranceWindow(
                 now, info.slotStart(), hospitalConfigurationService.checkInToleranceMinutes())) {
             return Result.failure(ApplicationError.businessRuleViolation(
                     "check-in-tolerance", "Check-in is outside the tolerance window"));

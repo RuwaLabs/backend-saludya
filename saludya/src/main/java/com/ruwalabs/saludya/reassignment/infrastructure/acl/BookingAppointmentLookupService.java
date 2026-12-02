@@ -20,8 +20,10 @@ public class BookingAppointmentLookupService implements AppointmentLookupService
     }
 
     @Override
-    public Optional<Long> findNextCandidateByBookingOrder(Long freedTimeSlotId, Long excludeAppointmentId) {
-        return bookingContextFacade.findNextCandidateByBookingOrder(freedTimeSlotId, excludeAppointmentId);
+    public Optional<Long> findNextCandidateByBookingOrder(Long freedTimeSlotId, Long excludeAppointmentId,
+            java.util.Set<Long> previouslyOfferedAppointmentIds) {
+        return bookingContextFacade.findNextCandidateByBookingOrder(
+                freedTimeSlotId, excludeAppointmentId, previouslyOfferedAppointmentIds);
     }
 
     @Override
