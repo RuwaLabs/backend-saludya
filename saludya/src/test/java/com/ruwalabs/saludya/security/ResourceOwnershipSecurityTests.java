@@ -28,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -153,6 +154,13 @@ class ResourceOwnershipSecurityTests {
         return id(r, "$.id");
     }
 
+    private void makeSlotEligibleForCheckIn(Long slotId) {
+        var start = LocalDateTime.now(ZoneId.of("America/Lima")).minusMinutes(1);
+        jdbc.update("UPDATE time_slots SET date = ?, start_hour = ?, end_hour = ? WHERE id = ?",
+                java.sql.Date.valueOf(start.toLocalDate()), java.sql.Time.valueOf(start.toLocalTime()),
+                java.sql.Time.valueOf(start.plusMinutes(30).toLocalTime()), slotId);
+    }
+
     private Long book(String token, Long patientId, Long slotId) throws Exception {
         var r = body(postJson(APPOINTMENTS, Map.of("patientId", patientId, "timeSlotId", slotId), token).andExpect(status().isCreated()));
         return id(r, "$.id");
@@ -197,6 +205,7 @@ class ResourceOwnershipSecurityTests {
         var admin = admin();
         var slot = createSlot(admin, "09:00", "09:30");
         var apptB = book(b, patientId(b), slot);
+        makeSlotEligibleForCheckIn(slot);
         var queueEntryB = checkIn(admin, qrToken(b, apptB));
 
         mvc.perform(get(CHECK_INS + "/appointment/" + apptB).header("Authorization", "Bearer " + a)).andExpect(status().isForbidden());
@@ -212,6 +221,48 @@ class ResourceOwnershipSecurityTests {
         mvc.perform(get(CHECK_INS + "/appointment/999999/qr-token").header("Authorization", "Bearer " + a)).andExpect(status().isForbidden());
     }
 
+    @Test void futureCheckInIsRejectedForBothQrAndCodeWithoutWritingAnything() throws Exception {
+        var patient = registerAndLogin("71234821", "Lucía", "Torres", "1995-04-15", "a@example.test");
+        var admin = admin();
+        var slot = createSlot(admin, "09:00", "09:30");
+        var appointment = book(patient, patientId(patient), slot);
+        var code = text(body(mvc.perform(get(APPOINTMENTS + "/" + appointment)
+                .header("Authorization", "Bearer " + patient)).andExpect(status().isOk())), "$.bookingCode");
+
+        var qrError = body(postJson(CHECK_INS + "/qr", Map.of("qrToken", qrToken(patient, appointment)), admin)
+                .andExpect(status().isUnprocessableEntity()));
+        var codeError = body(postJson(CHECK_INS + "/code", Map.of("bookingCode", code), admin)
+                .andExpect(status().isUnprocessableEntity()));
+        assertThat(text(qrError, "$.code")).isEqualTo("BUSINESS_RULE_VIOLATION");
+        assertThat(text(codeError, "$.code")).isEqualTo("BUSINESS_RULE_VIOLATION");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM check_ins", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM queue_entries", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM attendance_queues", Integer.class)).isZero();
+        assertThat(text(body(mvc.perform(get(APPOINTMENTS + "/" + appointment)
+                .header("Authorization", "Bearer " + patient)).andExpect(status().isOk())), "$.status"))
+                .isEqualTo("RESERVED");
+    }
+
+    @Test void cancelledAppointmentCheckInIsRejectedWithoutWritesOrUnexpectedError() throws Exception {
+        var patient = registerAndLogin("71234821", "Lucía", "Torres", "1995-04-15", "a@example.test");
+        var admin = admin();
+        var slot = createSlot(admin, "09:00", "09:30");
+        var appointment = book(patient, patientId(patient), slot);
+        var code = text(body(mvc.perform(get(APPOINTMENTS + "/" + appointment)
+                .header("Authorization", "Bearer " + patient)).andExpect(status().isOk())), "$.bookingCode");
+        jdbc.update("UPDATE appointments SET status = 'CANCELLED' WHERE id = ?", appointment);
+
+        var error = body(postJson(CHECK_INS + "/code", Map.of("bookingCode", code), admin)
+                .andExpect(status().isUnprocessableEntity()));
+        assertThat(text(error, "$.code")).isEqualTo("BUSINESS_RULE_VIOLATION");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM check_ins", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM queue_entries", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM attendance_queues", Integer.class)).isZero();
+        assertThat(text(body(mvc.perform(get(APPOINTMENTS + "/" + appointment)
+                .header("Authorization", "Bearer " + patient)).andExpect(status().isOk())), "$.status"))
+                .isEqualTo("CANCELLED");
+    }
+
     @Test void patientCannotRespondToAnotherPatientsReassignmentOffer() throws Exception {
         var a = registerAndLogin("71234821", "Lucía", "Torres", "1995-04-15", "a@example.test");
         var b = registerAndLogin("87654321", "Diego", "Ramos", "1990-06-20", "b@example.test");
@@ -220,6 +271,7 @@ class ResourceOwnershipSecurityTests {
         var slotB = createSlot(admin, "11:00", "11:30");
         var apptA = book(a, patientId(a), slotA);
         book(b, patientId(b), slotB);
+        makeSlotEligibleForCheckIn(slotA);
 
         var queueEntryA = checkIn(admin, qrToken(a, apptA));
         postJson(QUEUE_ENTRIES + "/" + queueEntryA + "/absent", Map.of(), admin).andExpect(status().isNoContent());
@@ -231,6 +283,39 @@ class ResourceOwnershipSecurityTests {
         mvc.perform(post(OFFERS + "/" + offerId + "/reject").header("Authorization", "Bearer " + a)).andExpect(status().isForbidden());
 
         mvc.perform(post(OFFERS + "/" + offerId + "/accept").header("Authorization", "Bearer " + b)).andExpect(status().isOk());
+    }
+
+    @Test void rejectingAnOfferAdvancesToAnotherCandidateWithoutReofferingTheFirst() throws Exception {
+        var original = registerAndLogin("71234821", "Lucía", "Torres", "1995-04-15", "a@example.test");
+        var first = registerAndLogin("87654321", "Diego", "Ramos", "1990-06-20", "b@example.test");
+        var second = registerAndLogin("70000002", "María", "Vega", "1992-02-10", "c@example.test");
+        var admin = admin();
+        var freedSlot = createSlot(admin, "09:00", "09:30");
+        var firstSlot = createSlot(admin, "11:00", "11:30");
+        var secondSlot = createSlot(admin, "12:00", "12:30");
+        var originalAppointment = book(original, patientId(original), freedSlot);
+        book(first, patientId(first), firstSlot);
+        book(second, patientId(second), secondSlot);
+        makeSlotEligibleForCheckIn(freedSlot);
+
+        var entry = checkIn(admin, qrToken(original, originalAppointment));
+        postJson(QUEUE_ENTRIES + "/" + entry + "/absent", Map.of(), admin)
+                .andExpect(status().isNoContent());
+        var firstPending = body(mvc.perform(get(OFFERS + "/pending")
+                .header("Authorization", "Bearer " + first)).andExpect(status().isOk()));
+        var offerId = id(firstPending, "$[0].id");
+
+        postJson(OFFERS + "/" + offerId + "/reject", Map.of(), first).andExpect(status().isOk());
+
+        var secondPending = body(mvc.perform(get(OFFERS + "/pending")
+                .header("Authorization", "Bearer " + second)).andExpect(status().isOk()));
+        assertThat(id(secondPending, "$[0].id")).isNotEqualTo(offerId);
+        assertThat(body(mvc.perform(get(OFFERS + "/pending")
+                .header("Authorization", "Bearer " + first)).andExpect(status().isOk())))
+                .isEqualTo("[]");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reassignment_offers WHERE appointment_id = "
+                + "(SELECT id FROM appointments WHERE patient_id = ?)", Integer.class, patientId(first)))
+                .isEqualTo(1);
     }
 
     @Test void admissionStaffCanUpdateGlobalConfiguration() throws Exception {

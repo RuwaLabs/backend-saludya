@@ -24,6 +24,9 @@ public interface ReassignmentOfferPersistenceRepository
      */
     List<ReassignmentOfferPersistenceEntity> findAllByAppointmentIdAndStatus(Long appointmentId, ReassignmentStatus status);
 
+    List<ReassignmentOfferPersistenceEntity> findAllByOriginalAppointmentIdAndFreedTimeSlotId(
+            Long originalAppointmentId, Long freedTimeSlotId);
+
     /**
      * Finds all offers of a given status.
      *

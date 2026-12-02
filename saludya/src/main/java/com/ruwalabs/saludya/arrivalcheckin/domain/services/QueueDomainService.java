@@ -29,6 +29,6 @@ public class QueueDomainService {
      */
     public boolean isWithinToleranceWindow(Instant checkInTime, Instant slotStart, int toleranceMinutes) {
         var deadline = slotStart.plusSeconds(toleranceMinutes * 60L);
-        return !checkInTime.isAfter(deadline);
+        return !checkInTime.isBefore(slotStart) && !checkInTime.isAfter(deadline);
     }
 }

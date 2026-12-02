@@ -43,8 +43,10 @@ public class ReassignmentCommandServiceImpl implements ReassignmentCommandServic
     @Override
     @Transactional
     public Optional<Long> sendReassignmentOffer(SendReassignmentOfferCommand command) {
+        var previouslyOffered = reassignmentOfferRepository.findOfferedAppointmentIds(
+                command.originalAppointmentId(), command.freedTimeSlotId());
         var candidate = appointmentLookupService.findNextCandidateByBookingOrder(
-                command.freedTimeSlotId(), command.originalAppointmentId());
+                command.freedTimeSlotId(), command.originalAppointmentId(), previouslyOffered);
         if (candidate.isEmpty()) {
             // No candidate in the booking queue: the slot stays closed.
             return Optional.empty();

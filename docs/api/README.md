@@ -9,6 +9,18 @@ Documentación de los servicios REST del backend de **SaludYa**, generada con
 - **Especificación exportada (este repo):** [`docs/api/openapi.json`](./openapi.json)
 - **Autenticación:** HTTP Bearer JWT (`bearerAuth`); los endpoints públicos están marcados con `@SecurityRequirements`.
 
+**Corte de contrato (02-12-2026, 07:17 UTC):** el JSON versionado es una exportación
+histórica de **53 rutas y 62 operaciones**. El GET público al servidor de demostración
+respondió HTTP 200 con OpenAPI 3.1.0, versión `v1.0.0`, **58 rutas y 67 operaciones**.
+Las cinco rutas adicionales son `/api/v1/time-slots/calendar`,
+`/api/v1/attendance-queues/{id}/entries/administrative` y las tres rutas
+`/api/v1/user-accounts/recover-password/code{,/verify,/reset}`. El campo `servers`
+del JSON exportado señala la IP de la EC2; el código actual de
+`OpenApiConfiguration` no fija servidor, y springdoc generó esa IP al servir
+`/v3/api-docs` en la EC2. Para probar en localhost usa siempre el OpenAPI servido
+allí y comprueba su host antes de ejecutar «Try it out». El GET remoto acredita
+la disponibilidad del contrato, no el SHA del JAR ni el resultado de los endpoints.
+
 ## Cómo usarla
 
 1. Abrir **Swagger UI**.

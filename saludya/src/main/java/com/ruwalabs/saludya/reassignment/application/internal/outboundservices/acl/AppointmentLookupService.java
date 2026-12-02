@@ -15,7 +15,8 @@ public interface AppointmentLookupService {
      * @param excludeAppointmentId an appointment to exclude (e.g. the one that just moved), nullable
      * @return the candidate appointment id with the lowest {@code bookingOrder}, or empty if none
      */
-    Optional<Long> findNextCandidateByBookingOrder(Long freedTimeSlotId, Long excludeAppointmentId);
+    Optional<Long> findNextCandidateByBookingOrder(Long freedTimeSlotId, Long excludeAppointmentId,
+            java.util.Set<Long> previouslyOfferedAppointmentIds);
 
     /**
      * Returns the time slot currently occupied by a given appointment.

@@ -11,6 +11,8 @@ import org.springframework.stereotype.Repository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Repository adapter that bridges the reassignment offer domain repository port with
@@ -32,6 +34,13 @@ public class ReassignmentOfferRepositoryImpl implements ReassignmentOfferReposit
             ApplicationEventPublisher eventPublisher) {
         this.reassignmentOfferPersistenceRepository = reassignmentOfferPersistenceRepository;
         this.eventPublisher = eventPublisher;
+    }
+
+    @Override
+    public Set<Long> findOfferedAppointmentIds(Long originalAppointmentId, Long freedTimeSlotId) {
+        return reassignmentOfferPersistenceRepository
+                .findAllByOriginalAppointmentIdAndFreedTimeSlotId(originalAppointmentId, freedTimeSlotId)
+                .stream().map(entity -> entity.getAppointmentId()).collect(Collectors.toSet());
     }
 
     @Override
