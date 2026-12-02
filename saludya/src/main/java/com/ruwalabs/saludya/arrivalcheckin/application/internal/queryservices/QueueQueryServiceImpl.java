@@ -50,9 +50,7 @@ public class QueueQueryServiceImpl implements QueueQueryService {
     public Optional<QueuePosition> handle(GetQueuePositionQuery query) {
         return queueEntryRepository.findFirstByQueueAndStatusOrderByPosition(
                         query.attendanceQueueId(), QueueEntryStatus.WAITING)
-                .map(entry -> new QueuePosition(
-                        entry.getPosition(),
-                        (int) queueEntryRepository.countByAttendanceQueue(query.attendanceQueueId())));
+                .map(this::positionOf);
     }
 
     @Override
@@ -64,8 +62,28 @@ public class QueueQueryServiceImpl implements QueueQueryService {
     public Optional<QueuePosition> getPositionByAppointment(Long appointmentId) {
         return checkInRepository.findByAppointmentId(appointmentId)
                 .flatMap(checkIn -> queueEntryRepository.findByCheckInId(checkIn.getId()))
-                .map(entry -> new QueuePosition(
-                        entry.getPosition(),
-                        (int) queueEntryRepository.countByAttendanceQueue(entry.getIdAttendanceQueue())));
+                .map(this::positionOf);
+    }
+
+    /**
+     * Calculates the live rank over active entries. Finished or absent entries no
+     * longer count, while the fixed arrival position keeps the ticket code stable.
+     */
+    private QueuePosition positionOf(QueueEntry entry) {
+        var active = queueEntryRepository
+                .findByAttendanceQueueOrderByPosition(entry.getIdAttendanceQueue())
+                .stream()
+                .filter(candidate -> candidate.getStatus() == QueueEntryStatus.WAITING
+                        || candidate.getStatus() == QueueEntryStatus.CALLED
+                        || candidate.getStatus() == QueueEntryStatus.IN_ATTENTION)
+                .toList();
+        int current = 0;
+        for (int index = 0; index < active.size(); index++) {
+            if (active.get(index).getId().equals(entry.getId())) {
+                current = index + 1;
+                break;
+            }
+        }
+        return new QueuePosition(current, active.size(), entry.getPosition(), entry.getStatus());
     }
 }

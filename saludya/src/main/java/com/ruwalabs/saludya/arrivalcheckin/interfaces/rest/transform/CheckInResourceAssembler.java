@@ -19,7 +19,7 @@ public final class CheckInResourceAssembler {
                 checkIn.getId(),
                 checkIn.getIdAppointment(),
                 info == null ? null : info.bookingCode(),
-                position == null ? null : String.format("T-%03d", position.value()),
+                position == null ? null : String.format("T-%03d", position.assignedPosition()),
                 info == null ? null : info.specialtyName(),
                 info == null ? null : info.doctorName(),
                 info == null ? null : info.room(),

@@ -12,6 +12,7 @@ public final class QueuePositionResourceAssembler {
     }
 
     public static QueuePositionResource toResource(QueuePosition position) {
-        return new QueuePositionResource(position.value(), position.totalInQueue());
+        return new QueuePositionResource(
+                position.value(), position.totalInQueue(), position.status().name());
     }
 }
