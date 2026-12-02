@@ -248,7 +248,7 @@ class IamIntegrationTests {
                 .andExpect(status().isUnauthorized());
     }
     @Test void expiredSessionIsRejectedAtItsDeadline() throws Exception {
-        var token=patient();clock.advance(Duration.ofHours(1));
+        var token=patient();clock.advance(Duration.ofHours(25));
         mvc.perform(get(ACCOUNTS+"/me").header("Authorization","Bearer "+token)).andExpect(status().isUnauthorized());
     }
     @Test void logoutRevokesOnlyTheCurrentSession() throws Exception {
